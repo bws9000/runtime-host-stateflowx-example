@@ -60,3 +60,10 @@ coverage/
 
 # Misc
 *.local
+
+
+configs/server-01.mjs
+configs/server-02.mjs
+configs/server-03.mjs
+
+configs/server-05.mjs

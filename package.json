@@ -1,18 +1,12 @@
 {
-  "name": "runtime-host",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "private": true,
+  "type": "module",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "start": "node main.mjs",
+    "test": "node --test test/greeting.test.mjs"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "type": "commonjs",
   "dependencies": {
-    "@stateflowx/common": "^1.0.11",
-    "@stateflowx/runtime": "^0.7.0",
-    "ws": "^8.20.1"
+    "@stateflowx/runtime": "0.8.0",
+    "dotenv": "16.6.1"
   }
 }

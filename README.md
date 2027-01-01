@@ -1,499 +1,131 @@
-# StateFlowX Runtime Host Demo
+# StateFlowX Runtime Host
 
-Minimal standalone runtime host for StateFlowX.
+Run [StateFlowX Runtime](https://www.npmjs.com/package/@stateflowx/runtime) on your machine and call a JavaScript function over HTTP. Start with a greeting, then switch configurations to run client-defined workflows over HTTP and WebSocket.
 
-This project demonstrates how to host the StateFlowX Runtime outside the main monorepo using published npm packages.
+## Quick start
 
-The host configures runtime infrastructure—including transports, providers, agents, and state storage—while client applications dynamically register services and execution flows.
+You'll need Node.js, npm and curl. The greeting uses port 3000 and requires no API key, database or client application. We used Node.js 22.19.0 and npm 11.3.0.
 
-## Features
+### 1. Install the host
 
-- External npm package consumption
-- HTTP JSON-RPC hosting
-- WebSocket JSON-RPC hosting
-- Multi-transport runtime
-- Runtime lifecycle management
-- Runtime initialization and startup
-- Runtime event streaming
-- Pluggable provider registration
-- Pluggable agent registration
-- Pluggable state storage
-- Default in-memory store
-- Optional MySQL persistence
-- Gemini provider support
-- OpenAI provider support
-- Google ADK provider and agent support
-- Realtime observability foundation
-
----
-
-## Install
-
-```bash
-npm install
+```sh
+git clone https://github.com/bws9000/runtime-host-stateflowx-example.git
+cd runtime-host-stateflowx-example
+npm ci
 ```
 
----
+### 2. Start the greeting example
 
-## State Store
+Set [settings.config.json](settings.config.json) to the following value.
 
-The runtime host selects the active state store.
-
-Supported implementations currently include:
-
-- `memory`
-- `mysql`
-
-The in-memory store is used when `STORE_TYPE` is omitted:
-
-```env
-STORE_TYPE=memory
+```json
+{ "config": "server-06.mjs" }
 ```
 
-To enable persistent MySQL storage:
+From the repository root, run this command and leave the terminal open.
 
-```env
-STORE_TYPE=mysql
+```sh
+npm start
 ```
 
-Client flows may then execute database-independent store actions:
+### 3. Send your first request
 
-```ts
+In a second terminal, call `greeting.hello`.
+
+```sh
+curl -sS --max-time 5 http://127.0.0.1:3000/rpc \
+  -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"greeting.hello","params":{"name":"World"}}'
+```
+
+You should receive a JSON-RPC response with the same request ID.
+
+```json
 {
-  id: 'save-result',
-
-  type: 'store',
-
-  store: 'mysql',
-
-  operation: 'set',
-
-  key: 'weather:last-result'
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": { "message": "Hello, World!" }
 }
 ```
 
-Database credentials remain in the runtime host and are never sent from the browser client.
+Try changing `World` to your name in the request. You can send it again without restarting the host.
 
----
+## Write your own method
 
-## Environment Variables
-
-Create a `.env` file.
-
-### In-memory store
-
-```env
-STORE_TYPE=memory
-
-GEMINI_API_KEY=your_google_gemini_api_key
-OPENAI_API_KEY=your_openai_api_key
-```
-
-### MySQL store
-
-```env
-STORE_TYPE=mysql
-
-MYSQL_HOST=localhost
-MYSQL_PORT=3306
-MYSQL_DATABASE=stateflowx
-MYSQL_USER=root
-MYSQL_PASSWORD=your_mysql_password
-MYSQL_TABLE=stateflowx_store
-
-GEMINI_API_KEY=your_google_gemini_api_key
-OPENAI_API_KEY=your_openai_api_key
-```
-
-The configured MySQL database must already exist.
-
-```sql
-CREATE DATABASE IF NOT EXISTS stateflowx;
-```
-
-The StateFlowX MySQL store automatically creates its key/value table when the runtime starts.
-
----
-
-## Run
-
-```bash
-node main.mjs
-```
-
-The runtime starts on:
-
-```text
-HTTP JSON-RPC
-http://localhost:3000/rpc
-
-WebSocket JSON-RPC
-ws://localhost:3001
-```
-
----
-
-## Example Runtime Host
+Here’s the entire application in [apps/greeting.mjs](apps/greeting.mjs).
 
 ```js
-import 'dotenv/config';
-
-import {
-  bootstrapHttpRuntime,
-  RuntimeInitializeApp,
-  GeminiProvider,
-  OpenAIProvider,
-  MockProvider,
-  GoogleAdkProvider,
-  GoogleADKAgent,
-  WebSocketTransport,
-  WebSocketEventDispatcher,
-  StoreFactory,
-} from '@stateflowx/runtime';
-
-import {
-  WebSocketServer,
-} from 'ws';
-
-//
-// Store
-//
-const storeType =
-  process.env.STORE_TYPE ??
-  'memory';
-
-let store;
-
-if (storeType === 'mysql') {
-  const mysqlPassword =
-    process.env.MYSQL_PASSWORD;
-
-  if (!mysqlPassword) {
-    throw new Error(
-      'MYSQL_PASSWORD is required when STORE_TYPE=mysql'
-    );
-  }
-
-  store =
-    await StoreFactory.create({
-      type: 'mysql',
-
-      host:
-        process.env.MYSQL_HOST ??
-        'localhost',
-
-      port: Number(
-        process.env.MYSQL_PORT ??
-        3306
-      ),
-
-      database:
-        process.env.MYSQL_DATABASE ??
-        'stateflowx',
-
-      user:
-        process.env.MYSQL_USER ??
-        'root',
-
-      password:
-        mysqlPassword,
-
-      table:
-        process.env.MYSQL_TABLE ??
-        'stateflowx_store',
-    });
-} else if (
-  storeType === 'memory'
-) {
-  store =
-    await StoreFactory.create({
-      type: 'memory',
-    });
-} else {
-  throw new Error(
-    `Unsupported STORE_TYPE: ${storeType}`
-  );
-}
-
-//
-// Google ADK agent
-//
-const googleAdkAgent =
-  new GoogleADKAgent(
-    'weather-agent'
-  );
-
-//
-// HTTP runtime
-//
-const {
-  runtime,
-} = await bootstrapHttpRuntime({
-  port: 3000,
-
-  store,
-
-  agents: [
-    {
-      name: 'weather-agent',
-
-      agent: googleAdkAgent,
-    },
-  ],
-
-  providers: [
-    {
-      name: 'openai',
-
-      provider:
-        new OpenAIProvider(),
-    },
-    {
-      name: 'gemini',
-
-      provider:
-        new GeminiProvider(),
-    },
-    {
-      name: 'mock',
-
-      provider:
-        new MockProvider(),
-    },
-    {
-      name: 'google-adk',
-
-      provider:
-        new GoogleAdkProvider(
-          googleAdkAgent
-        ),
-    },
-  ],
-
-  services: [],
-
-  execution: {
-    enabled: true,
-
-    events: {
-      enabled: true,
-    },
-
-    artifacts: {
-      enabled: false,
-    },
+export default {
+  register(context) {
+    context.prompt('greeting.hello', ({ name }) => ({
+      message: `Hello, ${name}!`,
+    }));
   },
-
-  apps: [
-    new RuntimeInitializeApp(),
-  ],
-});
-
-//
-// WebSocket transport
-//
-const server =
-  new WebSocketServer({
-    port: 3001,
-  });
-
-const websocket =
-  new WebSocketTransport(
-    server
-  );
-
-runtime.transports.push(
-  websocket
-);
-
-websocket.onMessage(
-  async (
-    clientId,
-    payload
-  ) => {
-    const response =
-      await runtime.protocol.receive(
-        payload
-      );
-
-    if (
-      response !== undefined
-    ) {
-      await websocket.send(
-        clientId,
-        response
-      );
-    }
-
-    return response;
-  }
-);
-
-//
-// Runtime event dispatcher
-//
-runtime.addEventDispatcher(
-  new WebSocketEventDispatcher(
-    server
-  )
-);
-
-console.log(`
-StateFlowX runtime started
-
-Store
-  ${storeType}
-
-HTTP JSON-RPC
-  http://localhost:3000/rpc
-
-WebSocket JSON-RPC
-  ws://localhost:3001
-`);
+};
 ```
 
----
+The request’s `method` selects the handler. The handler receives `params` and returns the object you see in `result`. StateFlowX adds the JSON-RPC envelope and the request ID.
 
-## Runtime and Client Responsibilities
+To add a second method, put this inside `register(context)`, just below the first call to `context.prompt`.
 
-The runtime host configures infrastructure:
-
-- Transports
-- Protocols
-- Provider implementations
-- Agent implementations
-- State store implementation
-- Database connection credentials
-- Runtime events and lifecycle
-
-Client applications configure execution:
-
-- Services
-- Provider priorities
-- Flows
-- Actions
-- Connectors
-- Prompts
-- Store operations
-- Flow outputs
-
-For example, a client may define:
-
-```text
-Weather service
-      ↓
-Gemini provider
-      ↓
-MySQL store
-      ↓
-Notification service
+```js
+context.prompt('greeting.goodbye', ({ name }) => ({
+  message: `Goodbye, ${name}!`,
+}));
 ```
 
-The runtime executes the flow using the implementations registered by the host.
+Stop the host with **Ctrl+C**, run `npm start` again and change the method in your curl command to `greeting.goodbye`. You should see `Goodbye, World!` in the result.
 
----
+## How the host finds your app
 
-## Runtime Lifecycle
+[main.mjs](main.mjs) reads the selected configuration at startup. The greeting profile, [configs/server-06.mjs](configs/server-06.mjs), imports the app and registers it in `apps`.
 
-```text
-Create State Store
-        │
-Create Runtime
-        │
-Register Providers and Agents
-        │
-Register Event Dispatchers
-        │
-Bootstrap Applications
-        │
-Initialize Runtime
-        │
-Start Runtime
-        │
-Accept Client Connections
+```js
+import { JsonRpcProtocol } from '@stateflowx/runtime';
+import greeting from '../apps/greeting.mjs';
+
+export default {
+  runtime: { protocol: new JsonRpcProtocol(), store: false },
+  apps: [greeting],
+  http: { host: '127.0.0.1', port: 3000 },
+};
 ```
 
----
+To add another app, create a file in `apps/`, import it in the profile and add it to the `apps` array. You can keep the same launcher.
 
-## Architecture
+## Run client-defined workflows
 
-```text
-                  Client
-                     │
-                     ▼
-              HTTP / WebSocket
-                     │
-                     ▼
-             JSON-RPC Protocol
-                     │
-                     ▼
-              StateFlowX Runtime
-                     │
-       ┌─────────────┼─────────────┐
-       │             │             │
-   Providers       Agents       Services
-       │             │             │
-       └─────────────┼─────────────┘
-                     │
-                 Flow Actions
-                     │
-                     ▼
-               Abstract Store
-                     │
-              ┌──────┴──────┐
-              │             │
-           Memory         MySQL
-                     │
-               Runtime Events
-                     │
-                     ▼
-              WebSocket Stream
+Stop the greeting host, change [settings.config.json](settings.config.json) and run `npm start` again.
+
+```json
+{ "config": "server-04.mjs" }
 ```
 
----
+[server-04.mjs](configs/server-04.mjs) enables in-memory storage, runtime events and the OpenAI, Gemini, mock and Google ADK providers.
 
-## MySQL Storage Model
+| Connection | Address |
+| --- | --- |
+| HTTP JSON-RPC | `http://localhost:3000/rpc` |
+| WebSocket JSON-RPC and events | `ws://localhost:3001` |
 
-StateFlowX uses MySQL as a generic key/value state store.
+Try a provider precheck using the built-in mock provider. This request needs no API key.
 
-Example:
-
-```text
-store_key                    store_value
-------------------------------------------------
-weather:last-result          {...}
-flow:trip-plan:result        {...}
-execution:123:state          {...}
+```sh
+curl -sS --max-time 5 http://localhost:3000/rpc \
+  -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":2,"method":"runtime.precheck","params":{"providers":[{"type":"mock"}]}}'
 ```
 
-Flow actions interact only with the abstract store contract:
+Expect `"result":{"success":true}`. This checks the mock provider only. To run a workflow, a [StateFlowX client](https://www.npmjs.com/package/@stateflowx/client) sends its services and flows to `runtime.initialize`, then calls a registered route such as `weather.execute`.
 
-```ts
-get(key)
-set(key, value)
-delete(key)
-clear()
-```
+For live providers, keep credentials on the host. For example, set `GEMINI_API_KEY` in a local `.env` file before starting the host. Keep that file out of Git. Live prechecks and workflow calls may incur charges.
 
-Application flows do not need MySQL-specific queries or connection logic.
+## Test and troubleshoot
 
----
+Run `npm test` to exercise the [greeting test](test/greeting.test.mjs). It starts its own HTTP listener and works with either profile selected.
 
-## Related Projects
+- **Method not found** — Check the method name and selected profile. Restart after changing a file. The greeting belongs to server-06.
+- **Port already in use** — Stop the previous host before switching profiles. Both use port 3000.
+- **Connection refused** — Check the terminal running `npm start` for startup errors. Send HTTP requests to `/rpc`.
 
-- [StateFlowX](https://github.com/bws9000/stateflowx)
-- [StateFlowX Runtime](https://www.npmjs.com/package/@stateflowx/runtime)
-- [StateFlowX Client](https://www.npmjs.com/package/@stateflowx/client)
-- [StateFlowX Common](https://www.npmjs.com/package/@stateflowx/common)
-- [Angular Client Demo](https://github.com/bws9000/stateflowx-client-demo)
-- [React Client Demo](https://github.com/bws9000/react-stateflowx-demo)
-
----
-
-## Status
-
-StateFlowX Runtime is experimental and under active development.
-
-The runtime provides a configurable execution environment capable of hosting AI providers, agents, services, transports, protocols, persistent state stores, and realtime runtime events.
-
-Client applications dynamically register flows while the runtime host remains independent of application-specific orchestration.
+See the [StateFlowX repository](https://github.com/NewJerseySoftware/stateflowx) for the runtime source.
