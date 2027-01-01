@@ -118,7 +118,27 @@ curl -sS --max-time 5 http://localhost:3000/rpc \
 
 Expect `"result":{"success":true}`. This checks the mock provider only. To run a workflow, a [StateFlowX client](https://www.npmjs.com/package/@stateflowx/client) sends its services and flows to `runtime.initialize`, then calls a registered route such as `weather.execute`.
 
-For live providers, keep credentials on the host. For example, set `GEMINI_API_KEY` in a local `.env` file before starting the host. Keep that file out of Git. Live prechecks and workflow calls may incur charges.
+## Environment configuration (optional)
+
+The greeting application and mock provider work without credentials.
+
+To enable live AI providers, copy [.env.example](.env.example) from the repository root. If you already have a `.env` file, edit it instead.
+
+```sh
+cp -n .env.example .env
+```
+
+Set the keys for the providers you intend to use in `.env`.
+
+| Provider | Environment variable |
+| --- | --- |
+| Gemini | `GEMINI_API_KEY` |
+| OpenAI | `OPENAI_API_KEY` |
+| Mock | None required |
+
+Restart the host after changing environment variables. Live prechecks and workflow requests may incur charges.
+
+**Keep credentials on the host. Never commit your `.env` file.**
 
 ## Test and troubleshoot
 
@@ -127,5 +147,6 @@ Run `npm test` to exercise the [greeting test](test/greeting.test.mjs). It start
 - **Method not found** — Check the method name and selected profile. Restart after changing a file. The greeting belongs to server-06.
 - **Port already in use** — Stop the previous host before switching profiles. Both use port 3000.
 - **Connection refused** — Check the terminal running `npm start` for startup errors. Send HTTP requests to `/rpc`.
+- **Mock response instead of AI-generated output** — Check your provider credentials and runtime logs. If a provider fails, the runtime may fall back to another available provider, including mock.
 
 See the [StateFlowX repository](https://github.com/NewJerseySoftware/stateflowx) for the runtime source.
